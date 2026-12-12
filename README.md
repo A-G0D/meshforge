@@ -1,12 +1,10 @@
 # Meshforge
 
-Meshforge repairs damaged meshes, orients parts for printing and checks tool access for three-axis machining.
+Repair meshes for 3D printing and estimate CNC tool access.
 
-[![Meshforge · Browser mesh repair](demo/preview.png)](demo/index.html)
+[![Meshforge · Browser mesh repair](demo/preview.png)](https://github.com/A-G0D/meshforge/raw/refs/heads/main/demo/index.html)
 
-**[Download the demo](https://github.com/A-G0D/meshforge/raw/refs/heads/main/demo/index.html)** and open it in a browser. No installation or API key required.
-
-Open up a generated mesh, inspect its boundary loops and watch a simple browser algorithm patch them. The [Python pipeline](IMPLEMENTATION.md) handles file repair and approximate CNC screening.
+[Download mesh repair demo](https://github.com/A-G0D/meshforge/raw/refs/heads/main/demo/index.html) · [CNC guide](IMPLEMENTATION.md)
 
 ![Synthetic damage (10% of faces deleted) and the output of backend/printprep/repair.py. Red lines are open edges. Rendered with matplotlib from this repo's own code.](docs/repair_before_after.png)
 
@@ -54,13 +52,7 @@ It writes no toolpaths or machine commands, and no verdict means a job is safe t
 
 Command: `python scripts/bench_printprep.py`. Machine: arm64 macOS, Python 3.9.6, trimesh 4.12.2. Meshes: 2 files from trimesh/models (MIT) plus generated icosphere, box, torus, capsule. Each gets 6 seeded defects (2% or 10% faces deleted, 30% faces flipped, 5% duplicated, triangle soup, a combination), 36 cases. A case passes if the result is watertight, winding-consistent and has positive volume. Sources: `results/INDEX.md`.
 
-| Metric | Ours | Market standard | Goal |
-|---|---|---|---|
-| Repair success, 36 synthetic cases | 97.2% (35/36); 83.3% before this change | No comparable published rate found. In-box baseline (merge + `fill_holes` only): 36.1% | 1.5x fewer errors than baseline = 4.3% error; ours is 2.8% |
-| Median repair time, median 2761 faces | 0.04 s | none found | none set |
-| Support-needing area, share of surface, 18 cases | 0.123 (random pose) to 0.094 (optimized), 24% less | none found | none set |
-
-Market standard: no paper or tool publishes a repair success rate on a shared mesh set that this could be compared with. Thingi10K reports how broken real files are (29% of models have more than one component, 45% are not self-intersection-free; https://arxiv.org/html/1605.04797v2) but not how well any repair tool does. admesh, PrusaSlicer and MeshLab were not run here. The goal row therefore uses the in-box baseline, which is a weak comparator.
+[Repair results](results/bench_printprep.json) show 35 successes in 36 synthetic cases. Median repair time was 0.04 seconds.
 
 ## Limits
 
