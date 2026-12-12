@@ -2,7 +2,7 @@
 meshforge :: Half B — end-to-end print-prep pipeline orchestrator.
 
 Wires all stages defensively:
-  repair -> color -> orient -> split -> analyze -> assemble3mf -> slicer
+  repair -> [cnc] -> color -> orient -> split -> analyze -> assemble3mf -> slicer
 
 Each stage is wrapped in a try/except; failures are recorded in the manifest
 and the pipeline continues where sensible (e.g. a color failure falls back to
@@ -67,16 +67,25 @@ class PipelineResult:
 # Individual stage wrappers (return (result, error_str | None))
 # ---------------------------------------------------------------------------
 
-def _stage_repair(mesh_path: str, size_mm: float, out_dir: Path):
+def _stage_repair(mesh_path: str, size_mm: float, out_dir: Path, units: str | None = None):
     from backend.printprep import repair as repair_mod  # noqa: PLC0415
+    from backend.printprep.units import unit_scale  # noqa: PLC0415
 
     out_stl = out_dir / "repaired.stl"
     mesh, report = repair_mod.process(
         mesh_path,
         target_max_mm=size_mm,
+        unit_scale=unit_scale(units) if units else None,
         out_path=str(out_stl),
     )
     return mesh, report, str(out_stl)
+
+
+def _stage_cnc(mesh: trimesh.Trimesh, cnc_config, repair_report, out_dir: Path):
+    from backend.printprep import cnc as cnc_mod, cnc_report  # noqa: PLC0415
+
+    result = cnc_mod.analyze_part(mesh, cnc_config, repair_report)
+    return result.report, cnc_report.write_outputs(result, out_dir)
 
 
 def _stage_color(mesh: trimesh.Trimesh, palette: list[str] | None):
@@ -158,9 +167,12 @@ def run(
     size_mm: float = 150.0,
     out_dir: str = "outputs",
     do_slice: bool = False,
+    units: str | None = None,
+    cnc: Any | None = None,
+    do_print: bool = True,
 ) -> dict:
     """
-    Orchestrate the full Half B print-prep pipeline.
+    Orchestrate the full Half B print-prep pipeline, the CNC check, or both.
 
     Args:
         image_path:  Input image (requires server_url for generation).
@@ -177,10 +189,20 @@ def run(
                      (open it in Bambu Studio and click Slice). Only enable for a
                      deliberate, standalone validation slice — never from parallel
                      agents (concurrent GUI launches froze the machine, 2026-06-22).
+        units:       Units of the source file ("mm", "cm", "m", "in"). Keeps the
+                     file's real size; size_mm is then ignored.
+        cnc:         A cnc.CncConfig to run the 3-axis machining check on the
+                     repaired mesh (default None: skipped). Its verdict is in
+                     stages["cnc"]["verdict"]; "ok" only says the check ran.
+        do_print:    False stops after repair and the CNC check.
 
     Returns:
         A dict that mirrors the PipelineResult dataclass (JSON-serialisable).
     """
+    if units is not None:
+        from backend.printprep.units import unit_scale  # noqa: PLC0415
+        unit_scale(units)  # a bad unit must stop here, not fall back to an unscaled mesh
+
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     # Resolve output directory
@@ -224,7 +246,7 @@ def run(
     try:
         print("[pipeline] stage=repair ...")
         mesh, repair_report, repaired_path = _stage_repair(
-            source_mesh, size_mm, run_dir
+            source_mesh, size_mm, run_dir, units
         )
         stages["repair"] = {
             "report": _to_dict(repair_report),
@@ -244,6 +266,33 @@ def run(
 
     if mesh is None:
         print("[pipeline] could not obtain a mesh — aborting.")
+        return _finalise(stages, errors, None, None, str(run_dir))
+
+    # -----------------------------------------------------------------------
+    # 1b. CNC check (optional; reads the repaired mesh, never changes it)
+    # -----------------------------------------------------------------------
+    if cnc is not None:
+        if repair_report is None:
+            # The fallback mesh above was never scaled, so its size means nothing.
+            errors["cnc"] = "Skipped: repair failed, so the part has no known size in mm."
+            print(f"[pipeline] cnc {errors['cnc']}")
+        else:
+            try:
+                print("[pipeline] stage=cnc ...")
+                cnc_rep, cnc_paths = _stage_cnc(mesh, cnc, repair_report, run_dir)
+                stages["cnc"] = {
+                    "verdict": cnc_rep.verdict,
+                    "summary": cnc_rep.summary,
+                    "issues": _to_dict(cnc_rep.issues),
+                    "paths": cnc_paths,
+                }
+                print(f"[pipeline] cnc ok  verdict={cnc_rep.verdict}  {cnc_rep.summary}")
+            except Exception:
+                tb = traceback.format_exc()
+                errors["cnc"] = tb
+                print(f"[pipeline] cnc FAILED:\n{tb}")
+
+    if not do_print:
         return _finalise(stages, errors, None, None, str(run_dir))
 
     # -----------------------------------------------------------------------
@@ -450,7 +499,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     print(f"[smoke] Running pipeline on: {test_mesh}")
-    print(f"[smoke] do_slice=False  size_mm=150.0")
+    print("[smoke] do_slice=False  size_mm=150.0")
     print("=" * 70)
 
     result = run(

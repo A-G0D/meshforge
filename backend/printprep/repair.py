@@ -137,15 +137,22 @@ def scale_to_size(mesh: trimesh.Trimesh, *, target_max_mm: float | None = None,
 
 def process(path: str | Path, *, target_max_mm: float | None = None,
             target_height_mm: float | None = None,
+            unit_scale: float | None = None,
             out_path: str | Path | None = None) -> tuple[trimesh.Trimesh, RepairReport]:
+    """Load, repair and scale. `unit_scale` (mm per file unit) keeps the file's real
+    size and wins over the target sizes; without it the mesh is resized to a target."""
     raw = load_solid(path)
     wt_before = bool(raw.is_watertight)
     has_color = (raw.visual is not None
                  and getattr(raw.visual, "kind", None) == "vertex")
 
     fixed, holes_filled = repair(raw)
-    factor = scale_to_size(fixed, target_max_mm=target_max_mm,
-                           target_height_mm=target_height_mm)
+    if unit_scale is not None:
+        factor = unit_scale
+        fixed.apply_scale(factor)
+    else:
+        factor = scale_to_size(fixed, target_max_mm=target_max_mm,
+                               target_height_mm=target_height_mm)
     ext = tuple(round(float(v), 2) for v in fixed.extents)
 
     report = RepairReport(

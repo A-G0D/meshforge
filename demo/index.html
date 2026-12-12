@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>meshforge · hole repair studio</title>
+<style>
+:root{
+  --bg:#121315; --panel:#1a1c1f; --line:#2c2f34; --ink:#e9e6e1; --mute:#96928b;
+  --copper:#d98b52; --copper-hi:#f0ab75; --open:#ff5f56; --ok:#8fc7a0;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+.app{height:100%;display:grid;grid-template-rows:52px minmax(0,1fr);grid-template-columns:minmax(0,1fr) 316px}
+header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:15px;font-weight:650;letter-spacing:.02em;white-space:nowrap}
+h1 span{color:var(--copper)}
+.tag{font:11px var(--mono);color:var(--mute);border:1px solid var(--line);border-radius:99px;padding:2px 9px;white-space:nowrap}
+.spacer{flex:1}
+button{font:inherit;color:var(--ink);background:#23262a;border:1px solid var(--line);border-radius:6px;padding:5px 11px;cursor:pointer}
+button:hover{border-color:#50545b}
+button:focus-visible,input:focus-visible,#stage:focus-visible{outline:2px solid var(--copper-hi);outline-offset:-2px}
+.seg{display:flex;background:#141517;border:1px solid var(--line);border-radius:8px;padding:2px}
+.seg button{border:0;background:none;color:var(--mute);padding:4px 11px;white-space:nowrap}
+.seg button[aria-pressed=true]{background:#2d3035;color:var(--ink)}
+.primary{background:var(--copper);border-color:var(--copper);color:#1c120b;font-weight:650;white-space:nowrap}
+.primary:hover{background:var(--copper-hi);border-color:var(--copper-hi)}
+
+#stage{position:relative;min-width:0;min-height:0;overflow:hidden;touch-action:none;cursor:grab;
+  background:radial-gradient(ellipse at 50% 42%,#2b2e33 0%,#191b1e 55%,#101113 100%)}
+#stage.drag{cursor:grabbing}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.pane{position:absolute;pointer-events:none}
+.pane+.pane{border-left:1px solid var(--line)}
+.pane.stacked+.pane{border-left:0;border-top:1px solid var(--line)}
+.plabel{position:absolute;left:16px;top:14px}
+.plabel b{display:block;font:600 11px var(--mono);letter-spacing:.14em;text-transform:uppercase}
+.plabel small{color:var(--mute);font-size:12px}
+.before b{color:var(--open)} .after b{color:var(--copper-hi)}
+.marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;padding:0;
+  font:700 11px var(--mono);background:#16171a;border:1.5px solid var(--open);color:#ffd9d6;pointer-events:auto}
+.marker:hover{border-color:#fff}
+.hud{position:absolute;left:16px;right:16px;bottom:12px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;pointer-events:none}
+.hud .hint{color:var(--mute);font-size:11.5px}
+.zoom{display:flex;gap:4px;pointer-events:auto}
+.zoom button{min-width:30px;padding:3px 9px}
+
+aside{background:var(--panel);border-left:1px solid var(--line);overflow:auto;min-height:0}
+section{padding:10px 16px;border-bottom:1px solid var(--line)}
+h2{font:600 10.5px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:2px 0;font-weight:400}
+th:first-child{text-align:left;color:var(--mute)}
+thead th{font:600 10.5px var(--mono);color:var(--mute);border-bottom:1px solid var(--line);padding-bottom:4px}
+td{font-family:var(--mono);font-size:12px}
+.bad{color:var(--open)} .good{color:var(--ok)}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.stat{border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+.stat b{display:block;font:600 15px var(--mono);color:var(--copper-hi)}
+.stat small{color:var(--mute);font-size:10.5px}
+#loops{display:flex;flex-wrap:wrap;gap:5px}
+#loops button{font:11.5px var(--mono);padding:2px 8px}
+#loops button i{font-style:normal;color:var(--open);margin-right:5px}
+.row{display:flex;align-items:center;gap:10px;margin-top:6px}
+.row:first-of-type{margin-top:0}
+input[type=range]{flex:1;accent-color:var(--copper);min-width:0}
+label{display:flex;align-items:center;gap:5px;white-space:nowrap}
+input[type=checkbox]{accent-color:var(--copper)}
+.scope p{font-size:11.5px;color:var(--mute);margin-bottom:5px}
+.scope p:last-child{margin:0}
+.scope strong{color:var(--ink);font-weight:600}
+.scope code{font:11px var(--mono);color:var(--copper-hi)}
+#nogl{position:absolute;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--mute)}
+
+@media (max-width:1000px){ header .tag{display:none} }
+@media (max-width:860px){
+  body{overflow:auto}
+  .app{height:auto;grid-template-columns:1fr;grid-template-rows:auto 72vh auto}
+  header{flex-wrap:wrap;padding:10px 14px;gap:8px}
+  header .spacer,header .tag{display:none}
+  aside{border-left:0;border-top:1px solid var(--line);overflow:visible}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>mesh<span>forge</span> · hole repair</h1>
+    <span class="tag">synthetic damage · computed in your browser</span>
+    <div class="spacer"></div>
+    <div class="seg" role="group" aria-label="View">
+      <button data-view="both" aria-pressed="true">Side by side</button>
+      <button data-view="before" aria-pressed="false">Damaged</button>
+      <button data-view="after" aria-pressed="false">Repaired</button>
+    </div>
+    <button class="primary" id="replay">▶ Replay repair</button>
+  </header>
+
+  <main id="stage" tabindex="0" aria-label="3D view. Drag or use arrow keys to rotate, scroll or plus and minus to zoom.">
+    <canvas id="gl"></canvas>
+    <div id="panes"></div>
+    <div id="markers"></div>
+    <div class="hud">
+      <div class="hint">Drag to rotate · scroll or pinch to zoom · click a numbered hole</div>
+      <div class="zoom">
+        <button id="zout" aria-label="Zoom out">−</button>
+        <button id="zin" aria-label="Zoom in">+</button>
+        <button id="reset">Reset</button>
+      </div>
+    </div>
+    <div id="nogl">This demo needs WebGL 2. The metrics at the side are still computed.</div>
+  </main>
+
+  <aside>
+    <section>
+      <h2>Mesh audit</h2>
+      <table>
+        <thead><tr><th>Measured</th><th>Damaged</th><th>Repaired</th></tr></thead>
+        <tbody id="metrics"></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Patch · <span id="sTime"></span></h2>
+      <div class="stats">
+        <div class="stat"><b id="sAdded">–</b><small>faces added</small></div>
+        <div class="stat"><b id="sArea">–</b><small>of surface area</small></div>
+        <div class="stat"><b id="sVol">–</b><small>volume vs. intact</small></div>
+      </div>
+    </section>
+    <section>
+      <h2>Boundary loops</h2>
+      <div id="loops"></div>
+    </section>
+    <section>
+      <h2>Damage</h2>
+      <div class="row">
+        <input type="range" id="size" min="40" max="190" value="100" aria-label="Hole size">
+        <button id="seed">New damage</button>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="wire" checked> Triangle edges</label>
+        <label><input type="checkbox" id="spin"> Turntable</label>
+      </div>
+    </section>
+    <section class="scope">
+      <h2>Scope</h2>
+      <p><strong>This page:</strong> generates a closed vessel, deletes face patches, walks the open edges into loops and caps each with a centroid fan. Simple holes only. A fan closes a hole; it does not restore the lost surface.</p>
+      <p><strong>Python backend</strong> <code>repair.py</code><strong>:</strong> also merges vertices, drops bad faces, fixes winding and normals, and tries <code>trimesh</code> hole filling before its fan fallback. It is not run here.</p>
+    </section>
+  </aside>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SEG = 72, RINGS = 46, MM = 48; // MM: millimetres per model unit
+
+const sub = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const len = a => Math.hypot(a[0],a[1],a[2]);
+const norm = a => { const l = len(a) || 1; return [a[0]/l, a[1]/l, a[2]/l]; };
+const faceCross = (V,f) => cross(sub(V[f[1]],V[f[0]]), sub(V[f[2]],V[f[0]]));
+const centroid = (V,ids) => {
+  const c = [0,0,0];
+  for (const i of ids) for (let k=0;k<3;k++) c[k] += V[i][k]/ids.length;
+  return c;
+};
+
+/* ---------- object: twisted fluted vessel, closed and outward wound ---------- */
+function makeVessel(){
+  const P = [[0,-1.24],[.34,-1.25],[.60,-1.24],[.63,-1.17],[.50,-1.09],[.57,-.99],[.80,-.72],[.93,-.38],
+             [.91,-.08],[.76,.22],[.52,.50],[.39,.70],[.40,.82],[.56,.91],[.55,.99],[.36,1.04],
+             [.25,1.11],[.31,1.22],[.22,1.33],[0,1.36]]; // [radius, height]
+  const dist = [0];
+  for (let i=1;i<P.length;i++) dist.push(dist[i-1] + Math.hypot(P[i][0]-P[i-1][0], P[i][1]-P[i-1][1]));
+  const total = dist[dist.length-1];
+  const at = s => {
+    let i = 1;
+    while (i < P.length-1 && dist[i] < s) i++;
+    const t = (s-dist[i-1])/(dist[i]-dist[i-1]);
+    const p0 = P[Math.max(i-2,0)], p1 = P[i-1], p2 = P[i], p3 = P[Math.min(i+1,P.length-1)];
+    return [0,1].map(k => .5*(2*p1[k] + (p2[k]-p0[k])*t + (2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t*t
+                             + (3*p1[k]-p0[k]-3*p2[k]+p3[k])*t*t*t));
+  };
+  const V = [[0,P[0][1],0]], F = [];
+  for (let i=1;i<=RINGS;i++){
+    const [r,y] = at(total*i/(RINGS+1));
+    const body = Math.max(0, Math.min(1, (y+.98)/.35, (.66-y)/.35));
+    for (let j=0;j<SEG;j++){
+      const th = j/SEG*Math.PI*2;
+      const flute = Math.pow(Math.abs(Math.cos((th + y*1.05)*6)), .6) - .65;
+      const rr = Math.max(r,.02) * (1 + .13*body*flute);
+      V.push([rr*Math.sin(th), y, rr*Math.cos(th)]);
+    }
+  }
+  const top = V.push([0,P[P.length-1][1],0]) - 1;
+  const id = (i,j) => 1 + i*SEG + (j%SEG);
+  for (let j=0;j<SEG;j++){
+    F.push([0, id(0,j+1), id(0,j)]);
+    for (let i=0;i<RINGS-1;i++){
+      F.push([id(i,j), id(i,j+1), id(i+1,j+1)], [id(i,j), id(i+1,j+1), id(i+1,j)]);
+    }
+    F.push([id(RINGS-1,j), id(RINGS-1,j+1), top]);
+  }
+  return {V,F};
+}
+
+/* ---------- topology ---------- */
+function edgeMap(F){
+  const directed = new Map(), undirected = new Map();
+  F.forEach((f,fi) => {
+    for (let k=0;k<3;k++){
+      const a = f[k], b = f[(k+1)%3];
+      const d = a+","+b, u = a<b ? d : b+","+a;
+      directed.set(d, (directed.get(d)||0)+1);
+      if (!undirected.has(u)) undirected.set(u, []);
+      undirected.get(u).push(fi);
+    }
+  });
+  return {directed, undirected};
+}
+function boundaryEdges(F){
+  const {directed} = edgeMap(F), out = [];
+  for (const key of directed.keys()){
+    const [a,b] = key.split(",").map(Number);
+    if (!directed.has(b+","+a)) out.push([a,b]);
+  }
+  return out;
+}
+/* Walk directed boundary edges into simple loops; peel sub-loops at pinches. */
+function findLoops(F){
+  const out = new Map(), loops = [];
+  for (const [a,b] of boundaryEdges(F)){
+    if (!out.has(a)) out.set(a, []);
+    out.get(a).push(b);
+  }
+  while (out.size){
+    let path = [out.keys().next().value];
+    for(;;){
+      const tail = path[path.length-1], list = out.get(tail);
+      if (!list) break;
+      const next = list.pop();
+      if (!list.length) out.delete(tail);
+      const i = path.indexOf(next);
+      if (i >= 0){
+        loops.push(path.slice(i));
+        path = path.slice(0, i+1);
+        if (path.length === 1 && !out.has(path[0])) break;
+      } else path.push(next);
+    }
+  }
+  return loops.filter(l => l.length >= 3);
+}
+function audit(V,F){
+  const {directed, undirected} = edgeMap(F);
+  let open = 0, nonManifold = 0, repeated = 0, vol = 0, area = 0;
+  for (const faces of undirected.values()){
+    if (faces.length === 1) open++;
+    else if (faces.length > 2) nonManifold++;
+  }
+  for (const n of directed.values()) if (n > 1) repeated++;
+  const used = new Set();
+  for (const f of F){
+    f.forEach(i => used.add(i));
+    area += len(faceCross(V,f))/2;
+    vol += dot(V[f[0]], cross(V[f[1]], V[f[2]]))/6;
+  }
+  return {faces:F.length, verts:used.size, open, loops:findLoops(F).length,
+          chi:used.size - undirected.size + F.length, area, vol,
+          watertight: !open && !nonManifold && !repeated};
+}
+
+/* ---------- damage: ragged face blobs, then clean so every hole is simple ---------- */
+function damage(mesh, seed, scale){
+  const {V,F} = mesh;
+  let s = seed*2654435761 >>> 0;
+  const rnd = () => (s = (Math.imul(s,1664525) + 1013904223) >>> 0) / 4294967296;
+  const centers = F.map(f => centroid(V,f));
+  const adj = F.map(() => []);
+  for (const fs of edgeMap(F).undirected.values())
+    if (fs.length === 2){ adj[fs[0]].push(fs[1]); adj[fs[1]].push(fs[0]); }
+  const noise = F.map(() => rnd());
+  const jitter = () => seed === 1 ? 0 : rnd()-.5;
+  const gone = new Set();
+  // [angle from front, height, face count]
+  for (const [th0,y0,count] of [[-.12,-.34,190],[.80,.20,62],[-.82,-.78,46],[.22,.90,26],[2.75,-.25,80]]){
+    const th = th0 + jitter()*.5, y = y0 + jitter()*.18;
+    let start = 0, best = 1e9;
+    centers.forEach((c,i) => {
+      const d = Math.abs(c[1]-y) + Math.abs(Math.atan2(Math.sin(Math.atan2(c[0],c[2])-th), Math.cos(Math.atan2(c[0],c[2])-th)))*.6;
+      if (d < best){ best = d; start = i; }
+    });
+    const seen = new Set([start]), front = [start];
+    const cost = i => len(sub(centers[i], centers[start])) * (1 + .9*noise[i]);
+    for (let n=Math.round(count*scale); n>0 && front.length; n--){
+      let m = 0;
+      for (let k=1;k<front.length;k++) if (cost(front[k]) < cost(front[m])) m = k;
+      const fi = front.splice(m,1)[0];
+      gone.add(fi);
+      for (const nb of adj[fi]) if (!seen.has(nb)){ seen.add(nb); front.push(nb); }
+    }
+  }
+  for (;;){
+    const before = gone.size;
+    // pinched vertices (two boundary edges leaving one vertex) widen into the hole
+    const kept = F.filter((_,i) => !gone.has(i)), deg = new Map();
+    for (const [a] of boundaryEdges(kept)) deg.set(a, (deg.get(a)||0)+1);
+    F.forEach((f,i) => { if (f.some(v => deg.get(v) > 1)) gone.add(i); });
+    // drop islands: keep only the largest edge-connected piece
+    const seen = new Set(); let largest = [];
+    for (let i=0;i<F.length;i++){
+      if (gone.has(i) || seen.has(i)) continue;
+      const comp = [i]; seen.add(i);
+      for (let k=0;k<comp.length;k++)
+        for (const nb of adj[comp[k]]) if (!gone.has(nb) && !seen.has(nb)){ seen.add(nb); comp.push(nb); }
+      if (comp.length > largest.length) largest = comp;
+    }
+    const main = new Set(largest);
+    for (let i=0;i<F.length;i++) if (!main.has(i)) gone.add(i);
+    if (gone.size === before) break;
+  }
+  return F.filter((_,i) => !gone.has(i));
+}
+
+/* ---------- repair: centroid fan per loop ---------- */
+function repair(V,F){
+  const t0 = performance.now();
+  const loops = findLoops(F).sort((a,b) => b.length-a.length);
+  const verts = V.slice(), faces = F.slice(), patches = [];
+  for (const lp of loops){
+    const c = verts.push(centroid(V,lp)) - 1, start = faces.length;
+    lp.forEach((a,i) => faces.push([lp[(i+1)%lp.length], a, c]));
+    patches.push({loop:lp, start, end:faces.length});
+  }
+  return {V:verts, F:faces, patches, ms:performance.now()-t0};
+}
+
+/* ---------- state ---------- */
+const HOME = {yaw:0, pitch:.10, zoom:1};
+const state = {view:"both", ...HOME, seed:1, size:1, wire:true, spin:false, progress:1e9, anim:null};
+const base = makeVessel(), intact = audit(base.V, base.F);
+let model;
+
+function rebuild(){
+  const holed = damage(base, state.seed, state.size);
+  const fixed = repair(base.V, holed);
+  const a = audit(base.V, holed), b = audit(fixed.V, fixed.F);
+  // hole anchor and outward direction, from the rim
+  const holes = fixed.patches.map(p => {
+    const c = centroid(base.V, p.loop);
+    let n = [0,0,0];
+    for (let i=p.start;i<p.end;i++){ const x = faceCross(fixed.V, fixed.F[i]); n = [n[0]+x[0], n[1]+x[1], n[2]+x[2]]; }
+    return {c, n:norm(n), edges:p.loop.length};
+  });
+  model = {holed, fixed, a, b, holes, added:fixed.F.length-holed.length};
+  report();
+  upload();
+  state.progress = 1e9; state.anim = null;
+  layout();
+}
+
+function report(){
+  const {a,b,fixed,added,holes} = model, num = n => n.toLocaleString("en-US");
+  const vol = m => m.watertight ? (m.vol*MM**3/1000).toFixed(1)+" cm³" : "undefined";
+  const rows = [["Faces",num(a.faces),num(b.faces)], ["Vertices",num(a.verts),num(b.verts)],
+    ["Open edges",a.open,b.open,"o"], ["Boundary loops",a.loops,b.loops,"o"],
+    ["Euler χ (V−E+F)",a.chi,b.chi], ["Watertight",a.watertight?"yes":"no",b.watertight?"yes":"no","w"],
+    ["Volume",vol(a),vol(b)]];
+  $("metrics").innerHTML = rows.map(([name,x,y,kind]) => {
+    const cls = v => !kind ? "" : (kind === "o" ? v === 0 : v === "yes") ? "good" : "bad";
+    return `<tr><th>${name}</th><td class="${cls(x)}">${x}</td><td class="${cls(y)}">${y}</td></tr>`;
+  }).join("");
+  let patchArea = 0;
+  for (let i=model.holed.length;i<fixed.F.length;i++) patchArea += len(faceCross(fixed.V,fixed.F[i]))/2;
+  $("sTime").textContent = fixed.ms < 1 ? "under 1 ms" : "repair " + fixed.ms.toFixed(0) + " ms";
+  $("sAdded").textContent = "+" + num(added);
+  $("sArea").textContent = (100*patchArea/b.area).toFixed(1) + "%";
+  const dv = 100*(b.vol-intact.vol)/intact.vol;
+  $("sVol").textContent = b.watertight ? (dv>0?"+":"") + dv.toFixed(2) + "%" : "n/a";
+  $("loops").innerHTML = "";
+  holes.forEach((h,i) => {
+    const btn = document.createElement("button");
+    btn.innerHTML = `<i>${i+1}</i>${h.edges} edges`;
+    btn.onclick = () => focusHole(i);
+    $("loops").appendChild(btn);
+  });
+}
+
+/* ---------- WebGL ---------- */
+const canvas = $("gl"), stage = $("stage");
+const gl = canvas.getContext("webgl2", {antialias:true, alpha:true, preserveDrawingBuffer:true});
+let meshProg, lineProg, buffers = {};
+
+function program(vs, fs){
+  const p = gl.createProgram();
+  for (const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, "#version 300 es\nprecision highp float;\n" + src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
+    gl.attachShader(p, sh);
+  }
+  gl.linkProgram(p);
+  return p;
+}
+if (gl){
+  meshProg = program(`
+    layout(location=0) in vec3 pos; layout(location=1) in vec3 nrm;
+    layout(location=2) in vec3 bary; layout(location=3) in float order;
+    uniform mat4 proj, view; out vec3 vN, vB; out float vO;
+    void main(){ vN = mat3(view)*nrm; vB = bary; vO = order; gl_Position = proj*view*vec4(pos,1.); }`, `
+    in vec3 vN, vB; in float vO; uniform float progress, wire; out vec4 color;
+    void main(){
+      if (vO >= 0. && vO >= progress) discard;
+      bool patched = vO >= 0.;
+      vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+      float key = max(dot(n, normalize(vec3(-.45,.6,.65))), 0.);
+      float rim = max(dot(n, normalize(vec3(.8,.1,-.35))), 0.);
+      float spec = pow(max(dot(n, normalize(vec3(-.25,.35,1.))), 0.), 36.);
+      vec3 albedo = patched ? vec3(.91,.52,.27) : vec3(.70,.69,.67);
+      vec3 c = albedo*(.24 + .76*key) + vec3(.55,.36,.24)*rim*.35 + spec*.16;
+      if (!gl_FrontFacing) c = vec3(.20,.11,.09)*(.45 + .8*key);
+      vec3 w = fwidth(vB), e = smoothstep(vec3(0.), w*1.1, vB);
+      float edge = 1. - min(min(e.x,e.y),e.z);
+      float strength = patched ? .75 : .22*wire;
+      c = mix(c, patched ? vec3(.27,.12,.05) : vec3(.10,.10,.11), edge*strength);
+      color = vec4(c,1.);
+    }`);
+  lineProg = program(`
+    layout(location=0) in vec3 p0; layout(location=1) in vec3 p1;
+    layout(location=2) in vec2 corner; layout(location=3) in float order;
+    uniform mat4 proj, view; uniform vec2 res; uniform float width; out float vO;
+    void main(){
+      vec4 a = proj*view*vec4(p0,1.), b = proj*view*vec4(p1,1.);
+      vec2 d = normalize((b.xy/b.w - a.xy/a.w)*res + vec2(1e-5,0.));
+      vec4 p = corner.x < .5 ? a : b;
+      p.xy += (vec2(-d.y,d.x)*corner.y + d*(corner.x*2.-1.)*.6) * width / res * p.w;
+      p.z -= .0015*p.w; vO = order; gl_Position = p;
+    }`, `
+    in float vO; uniform float progress, repaired; out vec4 color;
+    void main(){
+      bool closed = repaired > .5 && vO < progress;
+      color = vec4(closed ? vec3(1.,.74,.50) : vec3(1.,.37,.34), 1.);
+    }`);
+  gl.enable(gl.DEPTH_TEST);
+} else $("nogl").style.display = "grid";
+
+function makeVAO(data, sizes){
+  const vao = gl.createVertexArray(), buf = gl.createBuffer();
+  const stride = sizes.reduce((x,y) => x+y, 0);
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  let off = 0;
+  sizes.forEach((n,i) => {
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, n, gl.FLOAT, false, stride*4, off*4);
+    off += n;
+  });
+  return {vao, buf, count:data.length/stride};
+}
+function upload(){
+  if (!gl) return;
+  for (const b of Object.values(buffers)){ gl.deleteVertexArray(b.vao); gl.deleteBuffer(b.buf); }
+  const tri = (V,F,firstPatch) => {
+    const d = [];
+    F.forEach((f,i) => {
+      const n = norm(faceCross(V,f)), order = i >= firstPatch ? i-firstPatch : -1;
+      f.forEach((v,k) => d.push(...V[v], ...n, +(k===0), +(k===1), +(k===2), order));
+    });
+    return makeVAO(d, [3,3,3,1]);
+  };
+  const rim = [];
+  let order = 0;
+  for (const {loop} of model.fixed.patches)
+    loop.forEach((a,i) => {
+      const b = loop[(i+1)%loop.length];
+      for (const c of [[0,-1],[1,-1],[1,1],[0,-1],[1,1],[0,1]]) rim.push(...base.V[a], ...base.V[b], ...c, order);
+      order++;
+    });
+  buffers = {
+    before: tri(base.V, model.holed, Infinity),
+    after: tri(model.fixed.V, model.fixed.F, model.holed.length),
+    rim: makeVAO(rim, [3,3,2,1])
+  };
+}
+
+/* ---------- camera and layout ---------- */
+const FOV = 26*Math.PI/180;
+let panes = [];
+function layout(){
+  const w = stage.clientWidth, h = stage.clientHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
+  const stacked = w < 560;
+  const names = state.view === "both" ? ["before","after"] : [state.view];
+  panes = names.map((name,i) => {
+    const n = names.length;
+    return {name, x:stacked?0:i*w/n, y:stacked?i*h/n:0, w:stacked?w:w/n, h:stacked?h/n:h, dpr, stacked};
+  });
+  $("panes").innerHTML = panes.map(p => {
+    const [title,note] = p.name === "before"
+      ? ["Damaged", `${model.a.open} open edges · ${model.a.loops} holes`]
+      : ["Repaired", `<span style="color:var(--copper-hi)">■</span> ${model.added} fan faces · ${model.b.open} open edges`];
+    return `<div class="pane ${p.stacked?"stacked":""}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px">
+      <div class="plabel ${p.name}"><b>${title}</b><small>${note}</small></div></div>`;
+  }).join("");
+  $("markers").innerHTML = "";
+  const first = panes.find(p => p.name === "before");
+  if (first && gl) model.holes.forEach((hole,i) => {
+    const m = document.createElement("button");
+    m.className = "marker"; m.textContent = i+1;
+    m.setAttribute("aria-label", `Focus hole ${i+1}, ${hole.edges} edges`);
+    m.onpointerdown = e => e.stopPropagation();
+    m.onclick = () => focusHole(i);
+    $("markers").appendChild(m);
+  });
+  draw();
+}
+function matrices(p){
+  const t = Math.tan(FOV/2), aspect = p.w/p.h, f = 1/t;
+  const dist = Math.max(1.66/t, 1.12/(t*aspect)) / state.zoom;
+  const near = 1, far = 30;
+  const proj = [f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0];
+  const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw), cx = Math.cos(state.pitch), sx = Math.sin(state.pitch);
+  // column-major Rx(pitch) * Ry(yaw), then move back
+  const view = [cy,sx*sy,-cx*sy,0, 0,cx,sx,0, sy,-sx*cy,cx*cy,0, 0,-.03,-dist,1];
+  return {proj, view, f, aspect, dist};
+}
+function draw(){
+  if (!gl || !model) return;
+  gl.disable(gl.SCISSOR_TEST);
+  gl.clearColor(0,0,0,0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.SCISSOR_TEST);
+  const total = stage.clientHeight;
+  for (const p of panes){
+    const {proj,view} = matrices(p);
+    const box = [p.x*p.dpr, (total-p.y-p.h)*p.dpr, p.w*p.dpr, p.h*p.dpr].map(Math.round);
+    gl.viewport(...box); gl.scissor(...box);
+    const after = p.name === "after";
+    const uni = (prog,name) => gl.getUniformLocation(prog,name);
+    const use = prog => {
+      gl.useProgram(prog);
+      gl.uniformMatrix4fv(uni(prog,"proj"), false, proj);
+      gl.uniformMatrix4fv(uni(prog,"view"), false, view);
+      gl.uniform1f(uni(prog,"progress"), state.progress);
+    };
+    use(meshProg);
+    gl.uniform1f(uni(meshProg,"wire"), state.wire ? 1 : 0);
+    const mesh = buffers[p.name];
+    gl.bindVertexArray(mesh.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    use(lineProg);
+    gl.uniform2f(uni(lineProg,"res"), box[2], box[3]);
+    gl.uniform1f(uni(lineProg,"width"), (after ? 1.7 : 3.2)*p.dpr);
+    gl.uniform1f(uni(lineProg,"repaired"), after ? 1 : 0);
+    gl.bindVertexArray(buffers.rim.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, buffers.rim.count);
+  }
+  placeMarkers();
+}
+function placeMarkers(){
+  const p = panes.find(q => q.name === "before");
+  if (!p) return;
+  const {view:m, f, aspect, dist} = matrices(p);
+  const rot = v => [0,1,2].map(r => m[r]*v[0] + m[4+r]*v[1] + m[8+r]*v[2]);
+  [...$("markers").children].forEach((el,i) => {
+    const h = model.holes[i], c = rot(h.c), n = rot(h.n);
+    c[1] += m[13]; c[2] -= dist;
+    const x = p.x + (c[0]*f/aspect/-c[2]*.5 + .5)*p.w;
+    const y = p.y + (.5 - c[1]*f/-c[2]*.5)*p.h;
+    const facing = dot(n, norm([-c[0],-c[1],-c[2]])) > .25;
+    const inside = x > p.x+12 && x < p.x+p.w-12 && y > p.y+12 && y < p.y+p.h-12;
+    el.style.display = facing && inside ? "" : "none";
+    el.style.left = x+"px"; el.style.top = y+"px";
+  });
+}
+
+/* ---------- animation ---------- */
+let pending = false, last = 0;
+function invalidate(){
+  if (!pending){ pending = true; requestAnimationFrame(frame); }
+}
+function frame(now){
+  pending = false;
+  const dt = Math.min(now - (last || now), 50);
+  last = now;
+  if (state.spin) state.yaw += dt*.00035;
+  if (state.anim){
+    state.anim.t += dt;
+    state.progress = Math.floor(state.anim.t / 3200 * model.added);
+    if (state.progress >= model.added){ state.progress = 1e9; state.anim = null; }
+  }
+  draw();
+  if (state.spin || state.anim) invalidate(); else last = 0;
+}
+function setView(v){
+  state.view = v;
+  document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
+  layout();
+}
+function focusHole(i){
+  const h = model.holes[i];
+  state.spin = false; $("spin").checked = false;
+  state.yaw = -Math.atan2(h.n[0], h.n[2]);
+  state.pitch = Math.max(-.6, Math.min(.6, Math.asin(h.n[1])*.8));
+  state.zoom = 1.3;
+  if (state.view === "after") setView("before"); else draw();
+}
+const zoomBy = k => { state.zoom = Math.max(.6, Math.min(2.8, state.zoom*k)); invalidate(); };
+const rotate = (dx,dy) => {
+  state.yaw += dx;
+  state.pitch = Math.max(-1.35, Math.min(1.35, state.pitch+dy));
+  invalidate();
+};
+
+/* ---------- input ---------- */
+const pointers = new Map();
+stage.addEventListener("pointerdown", e => {
+  if (e.target.closest("button")) return;
+  stage.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, [e.clientX,e.clientY]);
+  stage.classList.add("drag");
+});
+stage.addEventListener("pointermove", e => {
+  const prev = pointers.get(e.pointerId);
+  if (!prev) return;
+  const spread = () => { const [a,b] = [...pointers.values()]; return Math.hypot(a[0]-b[0], a[1]-b[1]); };
+  const before = pointers.size === 2 ? spread() : 0;
+  pointers.set(e.pointerId, [e.clientX,e.clientY]);
+  if (pointers.size === 2 && before) zoomBy(spread()/before);
+  else if (pointers.size === 1) rotate((e.clientX-prev[0])*.009, (e.clientY-prev[1])*.007);
+});
+for (const type of ["pointerup","pointercancel","lostpointercapture"])
+  stage.addEventListener(type, e => { pointers.delete(e.pointerId); if (!pointers.size) stage.classList.remove("drag"); });
+stage.addEventListener("wheel", e => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY*.0012)); }, {passive:false});
+stage.addEventListener("keydown", e => {
+  const keys = {ArrowLeft:()=>rotate(-.15,0), ArrowRight:()=>rotate(.15,0), ArrowUp:()=>rotate(0,-.12),
+                ArrowDown:()=>rotate(0,.12), "+":()=>zoomBy(1.15), "=":()=>zoomBy(1.15), "-":()=>zoomBy(1/1.15)};
+  if (keys[e.key]){ e.preventDefault(); keys[e.key](); }
+});
+
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
+$("replay").onclick = () => {
+  if (state.view === "before") setView("after");
+  state.progress = 0; state.anim = {t:0}; invalidate();
+};
+$("zin").onclick = () => zoomBy(1.2);
+$("zout").onclick = () => zoomBy(1/1.2);
+$("reset").onclick = () => {
+  Object.assign(state, HOME, {spin:false});
+  $("spin").checked = false; invalidate();
+};
+$("size").oninput = e => { state.size = e.target.value/100; rebuild(); };
+$("seed").onclick = () => { state.seed++; rebuild(); };
+$("wire").onchange = e => { state.wire = e.target.checked; invalidate(); };
+$("spin").onchange = e => { state.spin = e.target.checked; invalidate(); };
+canvas.addEventListener("webglcontextlost", () => { $("nogl").style.display = "grid"; });
+window.addEventListener("resize", () => model && layout());
+
+rebuild();
+</script>
+</body>
+</html>

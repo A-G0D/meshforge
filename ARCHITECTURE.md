@@ -57,6 +57,7 @@ Image
 - [x] Half B: `assemble3mf.py` — lib3mf → `.3mf` (verified: valid 3mf, 1 obj/34998 tris re-opens)
 - [x] Half B: `slicer.py` — Bambu CLI wrapper + presets (built; DEFERRED/unsafe — see freeze note)
 - [x] Half B: `pipeline.py` — B2B orchestrator, verified end-to-end mesh→.3mf (7.6s, 0 errors)
+- [ ] CNC check: `cnc.py`, `cnc_report.py`, `units.py` (written and statically reviewed; not yet run)
 - [ ] Half B v2: embed Bambu presets + paint_color into the .3mf (fleshed-out project); needs textured Half-A run for color
 - [ ] Half B v2: safe single-shot slice validation (do_slice off by default)
 - [ ] Half C: app shell (UI over the pipeline)
@@ -79,6 +80,9 @@ slices in the Bambu GUI manually. (5) Big-mesh `manifold` booleans: decimate fir
 ```
 pipeline.py     orchestrates: generate → repair → color → orient → split → analyze → assemble3mf → slicer
 repair.py   [x] watertight repair + scale to mm
+units.py        explicit length units (mm/cm/m/in); never guesses
+cnc.py          optional 3-axis check after repair: stock fit, setups, tool/holder reach (heightfield, no rtree)
+cnc_report.py   writes cnc_report.md/.json, cnc_part.stl, cnc_access.ply
 color.py        texture/vertex-color → quantize to N filaments → per-face index (paint_color)
 orient.py       search orientations; minimize support-contact (scarring)+overhang+footprint
 split.py        multi-param cut scoring (see PRINT_FAILURES.md) + dowel/socket joints

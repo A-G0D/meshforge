@@ -1,6 +1,12 @@
-# meshforge
+# Meshforge
 
-Local print-prep for AI-generated 3D meshes: repairs holes and flipped faces, picks a print orientation, splits parts that exceed the plate, and writes a Bambu `.3mf`.
+Meshforge repairs damaged meshes, orients parts for printing and checks tool access for three-axis machining.
+
+[![Meshforge · Browser mesh repair](demo/preview.png)](demo/index.html)
+
+**[Download the demo](https://github.com/A-G0D/meshforge/raw/refs/heads/main/demo/index.html)** and open it in a browser. No installation or API key required.
+
+Open up a generated mesh, inspect its boundary loops and watch a simple browser algorithm patch them. The [Python pipeline](IMPLEMENTATION.md) handles file repair and approximate CNC screening.
 
 ![Synthetic damage (10% of faces deleted) and the output of backend/printprep/repair.py. Red lines are open edges. Rendered with matplotlib from this repo's own code.](docs/repair_before_after.png)
 
@@ -17,6 +23,23 @@ python -m backend.cli --mesh path/to/model.glb   # repair -> color -> orient -> 
 ```
 
 The CLI writes `<out-dir>/run_<timestamp>/model.3mf` and exits 0 on success, 1 if a stage failed. `--slice` also runs Bambu Studio; it is off by default (see Limits).
+
+## CNC check
+
+`--process cnc` repairs the mesh and then checks it for 3-axis machining. `--process both` does that and the print prep in one run.
+
+```bash
+python -m backend.cli --mesh bracket.stl --process cnc --units mm \
+  --tool-diameter 6mm --flute-length 20mm --stickout 35mm --holder-diameter 40mm \
+  --stock 100mm 60mm 25mm
+```
+
+- It reports stock fit, which sides to put up and in what order, and which surfaces the cutter cannot reach and why: undercut, workholding, cutter radius, flute length or holder clearance. It also flags thin walls and sharp internal corners. Each issue comes with something to do about it.
+- Units are never guessed. Every length needs a unit (`6mm`, `0.25in`, `1/4in`), and the part needs `--units` (keep the file's real size) or `--size-mm` (resize it).
+- The run directory gets `cnc_report.md`, `cnc_report.json`, `cnc_part.stl` (the frame the report's coordinates use) and `cnc_access.ply` (surface samples in green, yellow and red).
+- The verdict is `not_ready`, `needs_review` or `no_blockers_found`. Exit code 0 means the check ran, not that the part passed; scripts should read `stages.cnc.verdict` in `manifest.json`.
+
+It writes no toolpaths or machine commands, and no verdict means a job is safe to run. `python -m backend.cli --help` lists the other options.
 
 ## How it works
 
@@ -48,6 +71,7 @@ Market standard: no paper or tool publishes a repair success rate on a shared me
 - The slicer step is off by default after concurrent Bambu Studio launches froze the machine once; `slicer.py` now takes a file lock.
 - Image-to-3D needs a manually launched notebook with an ephemeral `gradio.live` URL (about 72 h). Not run for these results.
 - Bambu's `paint_color` blob is not written. Color goes in as a 3MF `ColorGroup`, which Bambu Studio reads but does not bind to AMS slots.
+- The CNC check has not been run or compared with a CAM system yet. It checks one cutter on a grid, from six directions, and does not model clamps, cutting forces or machine travel. See `IMPLEMENTATION.md`.
 - Tested on Python 3.9 locally; CI uses 3.12. No real printer was involved.
 
 ## Layout
